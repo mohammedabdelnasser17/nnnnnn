@@ -1,0 +1,471 @@
+<!DOCTYPE html>
+<html lang="en" class="h-full bg-[#0b0f19]">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Smart Road Command Interface</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&family=Rajdhani:wght@500;600;700&display=swap" rel="stylesheet">
+    
+    <style>
+        :root { --primary: #3b82f6; --success: #10b981; --danger: #ef4444; --warning: #f59e0b; }
+        body { font-family: 'Rajdhani', sans-serif; overflow: hidden; }
+        .font-mono { font-family: 'JetBrains Mono', monospace; }
+        
+        /* Sci-Fi Grid Background */
+        .bg-grid {
+            background-size: 40px 40px;
+            background-image: linear-gradient(to right, rgba(255, 255, 255, 0.03) 1px, transparent 1px),
+                              linear-gradient(to bottom, rgba(255, 255, 255, 0.03) 1px, transparent 1px);
+        }
+
+        .glass-panel {
+            background: rgba(17, 24, 39, 0.7);
+            backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+            box-shadow: 0 0 15px rgba(0, 0, 0, 0.5);
+        }
+
+        /* Traffic Lights */
+        .light-housing { background: #1f2937; border: 2px solid #374151; box-shadow: inset 0 0 10px #000; }
+        .bulb { background: #374151; box-shadow: inset 0 0 5px rgba(0,0,0,0.5); opacity: 0.3; transition: all 0.3s ease; }
+        .bulb.active-red { background: #ef4444; opacity: 1; box-shadow: 0 0 20px #ef4444; }
+        .bulb.active-yellow { background: #f59e0b; opacity: 1; box-shadow: 0 0 20px #f59e0b; }
+        .bulb.active-green { background: #10b981; opacity: 1; box-shadow: 0 0 20px #10b981; }
+
+        /* Manual Button Styles */
+        .btn-manual { transition: all 0.2s; border: 1px solid rgba(255,255,255,0.1); }
+        .btn-manual:hover { transform: translateY(-2px); box-shadow: 0 5px 15px rgba(0,0,0,0.5); }
+        .btn-manual:active { transform: translateY(0); }
+        
+        /* Scrollbar */
+        .log-scroll::-webkit-scrollbar { width: 4px; }
+        .log-scroll::-webkit-scrollbar-thumb { background: #374151; border-radius: 2px; }
+
+        /* --- SIGNAL LOST / OFFLINE STYLES --- */
+        .crt-overlay {
+            background: linear-gradient(rgba(18, 16, 16, 0) 50%, rgba(0, 0, 0, 0.25) 50%), linear-gradient(90deg, rgba(255, 0, 0, 0.06), rgba(0, 255, 0, 0.02), rgba(0, 0, 255, 0.06));
+            background-size: 100% 2px, 3px 100%;
+            pointer-events: none;
+        }
+        @keyframes glitch {
+            0% { transform: translate(0); text-shadow: -2px 0 #ff00c1, 2px 0 #3b82f6; }
+            2% { transform: translate(-2px, 2px); }
+            4% { transform: translate(-2px, -2px); }
+            6% { transform: translate(0); text-shadow: -2px 0 #ff00c1, 2px 0 #3b82f6; }
+            100% { transform: translate(0); }
+        }
+        .glitch-text { animation: glitch 3s infinite; }
+        
+        @keyframes red-pulse {
+            0%, 100% { box-shadow: 0 0 20px rgba(239, 68, 68, 0.1); border-color: rgba(239, 68, 68, 0.3); }
+            50% { box-shadow: 0 0 50px rgba(239, 68, 68, 0.4); border-color: rgba(239, 68, 68, 0.8); }
+        }
+        .alert-box { animation: red-pulse 2s infinite; }
+        
+        @keyframes slide { 0% { left: -35%; } 100% { left: 100%; } }
+    </style>
+</head>
+<body class="h-screen text-slate-200 bg-grid flex flex-col overflow-hidden">
+
+    <!-- Header -->
+    <header class="h-16 border-b border-slate-800 bg-slate-900/80 backdrop-blur flex justify-between items-center px-6 relative z-20">
+        <div class="flex items-center gap-3">
+            <div class="w-8 h-8 rounded bg-blue-600 flex items-center justify-center shadow-[0_0_15px_#2563eb]">
+                <svg class="w-5 h-5 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z" /></svg>
+            </div>
+            <div>
+                <h1 class="text-2xl font-bold tracking-wider text-white">SMART ROAD <span class="text-blue-500">AI CORE</span></h1>
+            </div>
+        </div>
+        
+        <!-- MODE SWITCHER -->
+        <div class="flex items-center gap-4 bg-slate-800/50 p-1.5 rounded-lg border border-slate-700">
+            <span class="text-xs font-bold font-mono text-slate-400 pl-2">OP MODE:</span>
+            <button id="mode-btn-auto" onclick="setSystemMode('AUTO')" class="px-3 py-1 rounded text-xs font-bold transition-all bg-blue-600 text-white shadow-lg">AUTO (AI)</button>
+            <button id="mode-btn-manual" onclick="setSystemMode('MANUAL')" class="px-3 py-1 rounded text-xs font-bold transition-all text-slate-400 hover:text-white">MANUAL</button>
+        </div>
+
+        <div class="flex items-center gap-6">
+            <div class="text-right hidden md:block">
+                <div id="clock" class="text-xl font-mono text-white font-bold">00:00:00</div>
+                <div class="text-xs text-slate-500 font-mono">SYSTEM TIME</div>
+            </div>
+            <div class="h-8 w-[1px] bg-slate-700"></div>
+            <div class="flex flex-col items-end">
+                <div id="firebase-status" class="text-sm font-bold text-slate-500">CONNECTING...</div>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Dashboard -->
+    <main class="flex-grow p-4 md:p-6 grid grid-cols-12 gap-6 relative z-10 h-[calc(100vh-4rem)]">
+        
+        <!-- LEFT: LANE A -->
+        <div class="col-span-12 md:col-span-3 flex flex-col gap-4 h-full">
+            <div id="card-a" class="glass-panel rounded-xl p-1 flex-grow flex flex-col transition-all duration-300 border-l-4 border-blue-500 relative overflow-hidden">
+                <div class="p-5 flex flex-col h-full">
+                    <h2 class="text-3xl font-bold text-white mb-4">LANE A</h2>
+                    <div class="flex flex-row gap-6 flex-grow items-center">
+                        <div class="light-housing p-2 rounded-lg flex flex-col gap-2 bg-black w-16 shadow-2xl">
+                            <div id="light-a-red" class="bulb w-10 h-10 rounded-full bg-red-900 border border-red-900/50"></div>
+                            <div id="light-a-yellow" class="bulb w-10 h-10 rounded-full bg-yellow-900 border border-yellow-900/50"></div>
+                            <div id="light-a-green" class="bulb w-10 h-10 rounded-full bg-green-900 border border-green-900/50"></div>
+                        </div>
+                        <div class="flex flex-col gap-2 w-full">
+                            <div class="text-xs text-slate-400 uppercase">Congestion</div>
+                            <div id="data-a-status" class="text-3xl font-bold text-white tracking-widest">---</div>
+                            <div class="w-full h-1.5 bg-slate-800 rounded-full mt-2 overflow-hidden">
+                                <div id="bar-a" class="h-full bg-blue-500 w-0 transition-all duration-700"></div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- CENTER: VISUALIZATION & CONTROLS -->
+        <div class="col-span-12 md:col-span-6 flex flex-col gap-4 h-full">
+            
+            <!-- Road Visualizer -->
+            <div class="glass-panel rounded-xl p-6 h-1/2 relative overflow-hidden flex flex-col">
+                <div class="flex justify-between items-center mb-4">
+                    <h3 class="text-sm font-mono text-slate-400 flex items-center gap-2">
+                        <span id="mode-indicator" class="w-2 h-2 bg-blue-500 rounded-full animate-pulse"></span> 
+                        <span id="mode-text">AI CONTROL ACTIVE</span>
+                    </h3>
+                </div>
+                
+                <div class="relative w-full h-32 bg-[#1a1f2e] border-y-4 border-slate-600 my-auto flex items-center justify-between px-10 rounded shadow-inner">
+                    <div class="absolute inset-0 flex flex-col justify-center">
+                        <div class="border-t-2 border-dashed border-slate-500/20 w-full h-0"></div>
+                    </div>
+                    <div class="absolute inset-0 flex items-center justify-center transition-all duration-700" id="road-lanes">
+                        <div class="w-1/3 h-full border-r border-slate-700/50 flex items-center justify-center text-slate-600 font-bold text-4xl opacity-20">A</div>
+                        <div id="middle-lane" class="w-1/3 h-full border-r border-slate-700/50 bg-slate-800/50 transition-colors duration-500 flex items-center justify-center relative">
+                            <div id="barrier-graphic" class="w-2 h-24 bg-slate-400 rounded shadow-[0_0_15px_rgba(255,255,255,0.2)] absolute left-1/2 -translate-x-1/2 transition-all duration-1000 z-10"></div>
+                            <span id="lane-text" class="text-xs font-mono text-slate-400 mt-24">NEUTRAL</span>
+                        </div>
+                        <div class="w-1/3 h-full flex items-center justify-center text-slate-600 font-bold text-4xl opacity-20">B</div>
+                    </div>
+                </div>
+
+                <div class="mt-4 text-center">
+                    <div id="status-text" class="text-2xl font-bold text-white">SYSTEM IDLE</div>
+                    <div id="status-reason" class="text-xs text-slate-400 font-mono mt-1">Waiting for sensor input...</div>
+                </div>
+            </div>
+
+            <!-- MANUAL CONTROLS (Hidden by default) -->
+            <div id="manual-panel" class="glass-panel rounded-xl p-4 h-1/2 flex flex-col hidden">
+                <h3 class="text-xs font-mono text-orange-500 mb-2 border-b border-orange-900/50 pb-1">MANUAL OVERRIDE CONTROLS</h3>
+                <div class="grid grid-cols-3 gap-4 flex-grow items-center">
+                    <button onclick="sendManualCommand('ACTION_ADD_LANE_TO_A')" class="btn-manual h-20 bg-blue-900/40 hover:bg-blue-600/60 rounded-lg flex flex-col items-center justify-center gap-2 group">
+                        <svg class="w-6 h-6 text-blue-400 group-hover:text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 19l-7-7 7-7m8 14l-7-7 7-7"></path></svg>
+                        <span class="text-xs font-bold text-blue-200">EXPAND A</span>
+                    </button>
+
+                    <button onclick="sendManualCommand('ACTION_IDLE')" class="btn-manual h-20 bg-slate-800 hover:bg-slate-600 rounded-lg flex flex-col items-center justify-center gap-2 group">
+                        <div class="w-4 h-4 border-2 border-slate-400 group-hover:border-white rounded-sm"></div>
+                        <span class="text-xs font-bold text-slate-300">NEUTRAL</span>
+                    </button>
+
+                    <button onclick="sendManualCommand('ACTION_ADD_LANE_TO_B')" class="btn-manual h-20 bg-green-900/40 hover:bg-green-600/60 rounded-lg flex flex-col items-center justify-center gap-2 group">
+                        <svg class="w-6 h-6 text-green-400 group-hover:text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 5l7 7-7 7M5 5l7 7-7 7"></path></svg>
+                        <span class="text-xs font-bold text-green-200">EXPAND B</span>
+                    </button>
+                </div>
+                <div class="text-[10px] font-mono text-orange-400/50 text-center mt-2">WARNING: MANUAL CONTROL SUSPENDS AI LOGIC</div>
+            </div>
+
+            <!-- LOGS & CHART (Visible in Auto Mode) -->
+            <div id="auto-panel" class="h-1/2 grid grid-cols-2 gap-4">
+                <div class="glass-panel rounded-xl p-4 flex flex-col">
+                    <h3 class="text-xs font-mono text-slate-500 mb-2">TRAFFIC TREND</h3>
+                    <div class="flex-grow relative w-full h-full"><canvas id="trafficChart"></canvas></div>
+                </div>
+                <div class="glass-panel rounded-xl p-4 flex flex-col bg-black/40">
+                    <h3 class="text-xs font-mono text-green-500 mb-2 border-b border-green-900/50 pb-1">SYSTEM_LOGS.txt</h3>
+                    <div id="console-logs" class="flex-grow overflow-y-auto font-mono text-[10px] space-y-1 text-slate-300 log-scroll p-1 h-32"></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- RIGHT: LANE B -->
+        <div class="col-span-12 md:col-span-3 flex flex-col gap-4 h-full">
+            <div id="card-b" class="glass-panel rounded-xl p-1 flex-grow flex flex-col transition-all duration-300 border-l-4 border-green-500 relative overflow-hidden">
+                <div class="p-5 flex flex-col h-full">
+                    <h2 class="text-3xl font-bold text-white mb-4">LANE B</h2>
+                    <div class="flex flex-row gap-6 flex-grow items-center">
+                        <div class="light-housing p-2 rounded-lg flex flex-col gap-2 bg-black w-16 shadow-2xl">
+                            <div id="light-b-red" class="bulb w-10 h-10 rounded-full bg-red-900 border border-red-900/50"></div>
+                            <div id="light-b-yellow" class="bulb w-10 h-10 rounded-full bg-yellow-900 border border-yellow-900/50"></div>
+                            <div id="light-b-green" class="bulb w-10 h-10 rounded-full bg-green-900 border border-green-900/50"></div>
+                        </div>
+                        <div class="flex flex-col gap-2 w-full">
+                            <div class="text-xs text-slate-400 uppercase">Congestion</div>
+                            <div id="data-b-status" class="text-3xl font-bold text-white tracking-widest">---</div>
+                            <div class="w-full h-1.5 bg-slate-800 rounded-full mt-2 overflow-hidden">
+                                <div id="bar-b" class="h-full bg-green-500 w-0 transition-all duration-700"></div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <!-- OFFLINE OVERLAY (RESTORED TO ORIGINAL DESIGN) -->
+    <div id="offline-warning" class="fixed inset-0 bg-[#050505]/95 backdrop-blur-md z-50 hidden flex-col justify-center items-center crt-overlay">
+        
+        <!-- Red Tech Container -->
+        <div class="alert-box relative p-10 rounded-2xl border border-red-500/30 bg-black/60 max-w-lg w-full text-center overflow-hidden">
+            
+            <!-- Background "Noise" Graphics -->
+            <div class="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-transparent via-red-600 to-transparent opacity-50"></div>
+            <div class="absolute bottom-0 left-0 w-full h-1 bg-gradient-to-r from-transparent via-red-600 to-transparent opacity-50"></div>
+            <div class="absolute -left-10 top-0 bottom-0 w-[1px] bg-red-900/50"></div>
+            <div class="absolute -right-10 top-0 bottom-0 w-[1px] bg-red-900/50"></div>
+
+            <!-- Animated Icon -->
+            <div class="relative mx-auto w-24 h-24 mb-6 flex items-center justify-center">
+                <!-- Hexagon shapes -->
+                <div class="absolute inset-0 border-2 border-red-500/20 rounded-full animate-ping"></div>
+                <div class="absolute inset-2 border border-red-500 rounded-full flex items-center justify-center bg-red-500/10">
+                    <svg class="w-10 h-10 text-red-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M18.364 18.364A9 9 0 005.636 5.636m12.728 12.728A9 9 0 015.636 5.636m12.728 12.728L5.636 5.636"></path>
+                    </svg>
+                </div>
+            </div>
+
+            <!-- Glitch Text -->
+            <h2 class="text-5xl font-bold text-white tracking-[0.2em] mb-2 font-mono glitch-text">SIGNAL LOST</h2>
+            
+            <!-- Technical Details -->
+            <div class="flex justify-center gap-4 text-[10px] text-red-400 font-mono tracking-widest uppercase mb-8">
+                <span>ERR_CONNECTION_TIMED_OUT</span>
+                <span>::</span>
+                <span>PORT_COM11_UNREACHABLE</span>
+            </div>
+
+            <!-- Reconnect Loader -->
+            <div class="relative w-full h-1 bg-red-900/30 rounded-full overflow-hidden">
+                <div class="absolute top-0 left-0 h-full w-1/3 bg-red-600 shadow-[0_0_10px_#ef4444] animate-[slide_1.5s_infinite_linear]"></div>
+            </div>
+            
+            <p class="text-slate-400 mt-4 text-xs font-mono animate-pulse">ATTEMPTING AUTOMATIC RECONNECTION...</p>
+            
+            <!-- Decorative Corners -->
+            <div class="absolute top-2 left-2 w-2 h-2 border-t border-l border-red-500"></div>
+            <div class="absolute top-2 right-2 w-2 h-2 border-t border-r border-red-500"></div>
+            <div class="absolute bottom-2 left-2 w-2 h-2 border-b border-l border-red-500"></div>
+            <div class="absolute bottom-2 right-2 w-2 h-2 border-b border-r border-red-500"></div>
+        </div>
+    </div>
+
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getFirestore, doc, setDoc, onSnapshot, updateDoc } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // --- FIREBASE CONFIG ---
+        const firebaseConfig = {
+          apiKey: "AIzaSyDVpQpDY8Baxny5v-90CYAxE-AgpDs",
+          authDomain: "smart-road-project-fc3ee.firebaseapp.com",
+          projectId: "smart-road-project-fc3ee",
+          storageBucket: "smart-road-project-fc3ee.appspot.com",
+          messagingSenderId: "719527044041",
+          appId: "1:719527044041:web:7c0e4457d64bea2311efe10"
+        };
+
+        const app = initializeApp(firebaseConfig);
+        const db = getFirestore(app);
+        const sensorRef = doc(db, `artifacts/smart-road-project-fc3ee/public/data/road_sensors/lane_1`);
+        const controlRef = doc(db, `artifacts/smart-road-project-fc3ee/public/data/barrier_control/state`);
+
+        // --- GLOBAL STATE ---
+        let currentMode = "AUTO"; // 'AUTO' or 'MANUAL'
+        let lastAction = "";
+        let isOnline = false;
+
+        // --- CHART JS ---
+        const ctx = document.getElementById('trafficChart').getContext('2d');
+        const trafficChart = new Chart(ctx, {
+            type: 'line',
+            data: { labels: Array(20).fill(''), datasets: [{ label: 'A', borderColor: '#3b82f6', borderWidth: 2, data: Array(20).fill(0), tension: 0.4, pointRadius: 0 }, { label: 'B', borderColor: '#10b981', borderWidth: 2, data: Array(20).fill(0), tension: 0.4, pointRadius: 0 }] },
+            options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { x: { display: false }, y: { display: false, min: 0, max: 100 } }, animation: false }
+        });
+
+        // --- UI UPDATERS ---
+        function updateClock() { document.getElementById('clock').innerText = new Date().toLocaleTimeString('en-US', { hour12: false }); }
+        setInterval(updateClock, 1000);
+
+        function addLog(msg, type="info") {
+            const div = document.createElement('div');
+            let color = "text-slate-300";
+            if(type==="error") color="text-red-400";
+            if(type==="action") color="text-blue-400";
+            if(type==="manual") color="text-orange-400";
+            div.className = `${color} border-l-2 border-slate-700 pl-2 text-[10px] mb-1`;
+            div.innerHTML = `<span class="opacity-50">[${new Date().toLocaleTimeString('en-US',{hour12:false})}]</span> ${msg}`;
+            const container = document.getElementById('console-logs');
+            container.prepend(div);
+            if(container.children.length > 50) container.lastChild.remove();
+        }
+
+        // --- MODE SWITCHING LOGIC ---
+        window.setSystemMode = async function(mode) {
+            currentMode = mode;
+            // Update UI immediately
+            updateModeUI(mode);
+            // Update Database
+            try {
+                await setDoc(controlRef, { mode: mode }, { merge: true });
+                addLog(`Switched to ${mode} MODE`, "manual");
+            } catch(e) { console.error(e); }
+        };
+
+        function updateModeUI(mode) {
+            const btnAuto = document.getElementById('mode-btn-auto');
+            const btnManual = document.getElementById('mode-btn-manual');
+            const manualPanel = document.getElementById('manual-panel');
+            const autoPanel = document.getElementById('auto-panel');
+            const indicator = document.getElementById('mode-indicator');
+            const modeText = document.getElementById('mode-text');
+
+            if (mode === "AUTO") {
+                btnAuto.className = "px-3 py-1 rounded text-xs font-bold transition-all bg-blue-600 text-white shadow-lg shadow-blue-500/50";
+                btnManual.className = "px-3 py-1 rounded text-xs font-bold transition-all text-slate-400 hover:text-white";
+                manualPanel.classList.add('hidden');
+                autoPanel.classList.remove('hidden');
+                indicator.className = "w-2 h-2 bg-blue-500 rounded-full animate-pulse";
+                modeText.innerText = "AI CONTROL ACTIVE";
+                modeText.className = "text-blue-400";
+            } else {
+                btnAuto.className = "px-3 py-1 rounded text-xs font-bold transition-all text-slate-400 hover:text-white";
+                btnManual.className = "px-3 py-1 rounded text-xs font-bold transition-all bg-orange-600 text-white shadow-lg shadow-orange-500/50";
+                manualPanel.classList.remove('hidden');
+                autoPanel.classList.add('hidden');
+                indicator.className = "w-2 h-2 bg-orange-500 rounded-full animate-pulse";
+                modeText.innerText = "MANUAL OVERRIDE";
+                modeText.className = "text-orange-400";
+            }
+        }
+
+        // --- MANUAL COMMANDS ---
+        window.sendManualCommand = async function(action) {
+            if (currentMode !== 'MANUAL') return;
+            try {
+                addLog(`Manual Cmd: ${action}`, "manual");
+                await updateDoc(controlRef, {
+                    action: action,
+                    reason: "OPERATOR OVERRIDE",
+                    timestamp: new Date().toISOString()
+                });
+            } catch (e) { console.error(e); }
+        };
+
+        // --- FIREBASE LISTENERS ---
+        onSnapshot(sensorRef, (doc) => {
+            const d = doc.data();
+            if(!d) return;
+
+            // Heartbeat Check
+            const lastUpdate = d.last_updated ? d.last_updated.toMillis() : 0;
+            if (Date.now() - lastUpdate > 10000) {
+                document.getElementById('offline-warning').style.display = 'flex';
+                return;
+            }
+            document.getElementById('offline-warning').style.display = 'none';
+
+            // UI Updates (Traffic Lights, Status)
+            const sA = d.direction_a_status || "CLEAR";
+            const sB = d.direction_b_status || "CLEAR";
+            
+            updateLights('a', d.light_a);
+            updateLights('b', d.light_b);
+            
+            document.getElementById('data-a-status').textContent = sA;
+            document.getElementById('data-b-status').textContent = sB;
+
+            // Update Chart
+            const valA = sA === "CONGESTED" ? (70 + Math.random()*20) : (10 + Math.random()*20);
+            const valB = sB === "CONGESTED" ? (70 + Math.random()*20) : (10 + Math.random()*20);
+            trafficChart.data.datasets[0].data.push(valA); trafficChart.data.datasets[0].data.shift();
+            trafficChart.data.datasets[1].data.push(valB); trafficChart.data.datasets[1].data.shift();
+            trafficChart.update();
+
+            // Run AI Logic ONLY if in AUTO Mode
+            if (currentMode === 'AUTO') {
+                runAILogic(sA, sB);
+            }
+        });
+
+        onSnapshot(controlRef, (doc) => {
+            if(doc.exists()) {
+                const d = doc.data();
+                const action = d.action;
+                
+                // Sync Mode from DB (in case another dashboard changed it)
+                if (d.mode && d.mode !== currentMode) {
+                    currentMode = d.mode;
+                    updateModeUI(currentMode);
+                }
+
+                // Update Visuals
+                document.getElementById('status-reason').innerText = d.reason;
+                const barrier = document.getElementById('barrier-graphic');
+                const midLane = document.getElementById('middle-lane');
+                const laneTxt = document.getElementById('lane-text');
+                const statText = document.getElementById('status-text');
+
+                if(action === "ACTION_ADD_LANE_TO_A") {
+                    statText.innerHTML = "RECONFIGURING: <span class='text-blue-400'>EXPANDING LANE A</span>";
+                    barrier.style.left = "90%";
+                    midLane.className = "w-1/3 h-full border-r border-slate-700/50 flex items-center justify-center relative bg-blue-500/10 transition-colors duration-500";
+                    laneTxt.innerText = "<< MERGED TO A";
+                    laneTxt.className = "text-xs font-mono text-blue-400 mt-24";
+                } else if (action === "ACTION_ADD_LANE_TO_B") {
+                    statText.innerHTML = "RECONFIGURING: <span class='text-green-400'>EXPANDING LANE B</span>";
+                    barrier.style.left = "10%";
+                    midLane.className = "w-1/3 h-full border-r border-slate-700/50 flex items-center justify-center relative bg-green-500/10 transition-colors duration-500";
+                    laneTxt.innerText = "MERGED TO B >>";
+                    laneTxt.className = "text-xs font-mono text-green-400 mt-24";
+                } else {
+                    statText.innerText = "SYSTEM IDLE";
+                    barrier.style.left = "50%";
+                    midLane.className = "w-1/3 h-full border-r border-slate-700/50 flex items-center justify-center relative bg-slate-800/50 transition-colors duration-500";
+                    laneTxt.innerText = "NEUTRAL";
+                    laneTxt.className = "text-xs font-mono text-slate-500 mt-24";
+                }
+            }
+        });
+
+        function updateLights(side, color) {
+            ['red','yellow','green'].forEach(c => {
+                document.getElementById(`light-${side}-${c}`).classList.remove(`active-${c}`);
+            });
+            if(color) document.getElementById(`light-${side}-${color.toLowerCase()}`).classList.add(`active-${color.toLowerCase()}`);
+        }
+
+        async function runAILogic(sA, sB) {
+            let action = "ACTION_IDLE";
+            let reason = "Traffic flow optimal.";
+
+            if (sA === "CONGESTED" && sB === "CLEAR") {
+                action = "ACTION_ADD_LANE_TO_A";
+                reason = "AI: High Load A detected.";
+            } else if (sB === "CONGESTED" && sA === "CLEAR") {
+                action = "ACTION_ADD_LANE_TO_B";
+                reason = "AI: High Load B detected.";
+            }
+
+            if (action !== lastAction) {
+                lastAction = action;
+                addLog(`AI Decision: ${action}`, "action");
+                try { await setDoc(controlRef, { action, reason, timestamp: new Date().toISOString() }, { merge: true }); } catch (e) {}
+            }
+        }
+    </script>
+</body>
+</html>
